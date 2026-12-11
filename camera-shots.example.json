@@ -1,0 +1,10 @@
+{
+  "default_camera": "trailing_follower",
+  "shots": [
+    {
+      "start": "overtake + 0.25 s",
+      "end": "animation_end",
+      "camera": "ahead_facing_back"
+    }
+  ]
+}

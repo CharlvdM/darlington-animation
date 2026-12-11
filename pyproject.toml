@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "darlington-animation"
+version = "0.1.0"
+description = "Import the MATLAB Darlington game export for animation"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["h5py>=3.8", "numpy>=1.24"]
+
+[project.scripts]
+darlington-inspect = "darlington_animation.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
