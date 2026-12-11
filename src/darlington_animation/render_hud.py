@@ -235,7 +235,7 @@ class HUDRenderer:
             draw.rounded_rectangle(self._rect((x + 13, y + 13, x + 18, y + 28)),
                                    self._px(2), fill=colour)
             self._text(draw, (x + 26, y + 20), label, 16, bold=True)
-            for row, name in enumerate(("OUTPUT", "BRAKE", "STEER")):
+            for row, name in enumerate(("POWER", "BRAKE", "STEER")):
                 self._text(draw, (x + 14, y + 49 + 29 * row), name, 12, colour=MUTED)
 
         self._text(draw, (804, 435), "DRAFTING", 17, bold=True)
@@ -351,8 +351,10 @@ class HUDRenderer:
         draw.line(self._rect((641, 31, 641, 53)), fill=OUTLINE, width=max(1, self._px(1)))
         self._gauges(draw, frame, self.data.drafting.leader, LEADER_BOX, LEADER)
         self._gauges(draw, frame, self.data.drafting.follower, FOLLOWER_BOX, FOLLOWER)
-        self._marker(draw, self.mini_points[0][frame], LEADER, radius=4)
-        self._marker(draw, self.mini_points[1][frame], FOLLOWER, radius=4)
+        leader_xy, follower_xy = (points[frame] for points in self.mini_points)
+        nearby = float(np.hypot(*(leader_xy - follower_xy))) < self._px(10)
+        self._marker(draw, leader_xy, LEADER, hollow=nearby, radius=7 if nearby else 4)
+        self._marker(draw, follower_xy, FOLLOWER, radius=3 if nearby else 4)
 
         for trace in self.traces:
             self._trail(draw, trace, frame)

@@ -40,12 +40,46 @@ def material(name, rgb, roughness, metallic=0.0):
     return result
 
 
+def asphalt_material(name, colour, roughness):
+    result = material(name, colour, roughness)
+    nodes = result.node_tree.nodes
+    links = result.node_tree.links
+    surface = next(node for node in nodes if node.type == "BSDF_PRINCIPLED")
+    coords = nodes.new("ShaderNodeTexCoord").outputs["Object"]
+
+    tone = nodes.new("ShaderNodeTexNoise")
+    tone.label = "Asphalt tone variation"
+    tone.inputs["Scale"].default_value = 0.7
+    tone.inputs["Detail"].default_value = 2.0
+    links.new(coords, tone.inputs["Vector"])
+    ramp = nodes.new("ShaderNodeValToRGB")
+    for stop, position, multiplier in zip(
+        ramp.color_ramp.elements, (0.15, 0.85), (0.83, 1.13), strict=True,
+    ):
+        stop.position = position
+        stop.color = (*(value * multiplier for value in colour), 1.0)
+    links.new(tone.outputs["Fac"], ramp.inputs["Fac"])
+    links.new(ramp.outputs["Color"], surface.inputs["Base Color"])
+
+    aggregate = nodes.new("ShaderNodeTexNoise")
+    aggregate.label = "Fine asphalt aggregate"
+    aggregate.inputs["Scale"].default_value = 18.0
+    aggregate.inputs["Detail"].default_value = 1.0
+    links.new(coords, aggregate.inputs["Vector"])
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.20
+    bump.inputs["Distance"].default_value = 0.009
+    links.new(aggregate.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], surface.inputs["Normal"])
+    return result
+
+
 def ghost_material(name, colour):
     result = material(name, colour, 0.5)
-    result.diffuse_color = (*colour, 0.28)
+    result.diffuse_color = (*colour, 0.16)
     nodes = result.node_tree.nodes
     surface = next(node for node in nodes if node.type == "BSDF_PRINCIPLED")
-    surface.inputs["Alpha"].default_value = 0.28
+    surface.inputs["Alpha"].default_value = 0.16
     surface.inputs["Emission Color"].default_value = (*colour, 1.0)
     edge = nodes.new("ShaderNodeLayerWeight")
     strength = nodes.new("ShaderNodeMath")
@@ -71,6 +105,14 @@ def mesh_object(collection, name, vertices, faces, materials, parent=None):
     collection.objects.link(obj)
     obj.parent = parent
     return obj
+
+
+def bevel_edges(obj, width):
+    bevel = obj.modifiers.new("Soft edges", "BEVEL")
+    bevel.limit_method = "ANGLE"
+    bevel.angle_limit = math.radians(32)
+    bevel.width = width
+    bevel.segments = 2
 
 
 def offset_edge(edge, across, distance, lift=0.0, follow_slope=False):
@@ -101,8 +143,8 @@ def ribbon(collection, name, first, second, surface, *, towards=None):
 
 
 def build_track(road, trackside, track):
-    asphalt = material("Road | charcoal asphalt", (0.054, 0.059, 0.069), 0.92)
-    apron_material = material("Apron | weathered asphalt", (0.115, 0.122, 0.132), 0.93)
+    asphalt = asphalt_material("Road | charcoal asphalt", (0.054, 0.059, 0.069), 0.92)
+    apron_material = asphalt_material("Apron | weathered asphalt", (0.115, 0.122, 0.132), 0.93)
     grass = material("Grass | muted green", (0.105, 0.19, 0.071), 1.0)
     paint = material("Markings | off-white", (0.82, 0.81, 0.72), 0.74)
     concrete = material("Wall | light concrete", (0.55, 0.57, 0.59), 0.86)
@@ -130,6 +172,7 @@ def build_track(road, trackside, track):
     thickness = wall.modifiers.new("Wall thickness", "SOLIDIFY")
     thickness.thickness = 0.22
     thickness.offset = -1.0
+    bevel_edges(wall, 0.025)
     outside_verge = offset_edge(outer, inner, -14.0)
     for point in outside_verge:
         point.z = ground_z + 0.02
@@ -195,6 +238,22 @@ def wheel_mesh(collection, name, parent, radius, width, surface, sidewall=None):
     return obj
 
 
+def add_car_fascia(collection, name, root, trim):
+    headlamp = material(f"{name} | headlamp lenses", (0.72, 0.78, 0.85), 0.30)
+    taillamp = material(f"{name} | taillamp lenses", (0.40, 0.018, 0.024), 0.30)
+    parts = [
+        ("front grille", 2.632, -0.48, 0.48, 0.44, 0.62, trim),
+        ("rear lower trim", -2.302, -0.78, 0.78, 0.39, 0.53, trim),
+    ]
+    for side, left, right in (("L", 0.54, 0.80), ("R", -0.80, -0.54)):
+        parts.append((f"headlamp {side}", 2.632, left, right, 0.57, 0.65, headlamp))
+        parts.append((f"taillamp {side}", -2.302, left, right, 0.65, 0.76, taillamp))
+    for label, x, y0, y1, z0, z1, surface in parts:
+        vertices = [(x, y0, z0), (x, y1, z0), (x, y1, z1), (x, y0, z1)]
+        face = (0, 1, 2, 3) if x > 0 else (3, 2, 1, 0)
+        mesh_object(collection, f"{name} | {label}", vertices, [face], [surface], root)
+
+
 def build_car(collection, name, pose, colour, trim, glass, tread, sidewall, metal, *, ghost=False):
     if ghost:
         paint = ghost_material(f"{name} | translucent", colour)
@@ -216,18 +275,21 @@ def build_car(collection, name, pose, colour, trim, glass, tread, sidewall, meta
         (1.08, 0.93, 0.99, 0.30, 0.86), (1.31, 0.90, 1.00, 0.61, 0.84),
         (1.55, 0.88, 1.00, 0.68, 0.83), (1.82, 0.90, 1.00, 0.59, 0.81),
         (2.01, 0.90, 0.98, 0.32, 0.78), (2.63, 0.80, 0.89, 0.34, 0.70),
-    ], [paint, trim], root)
-    car.data.polygons[0].material_index = 1
-    car.data.polygons[-1].material_index = 1
+    ], [paint], root)
     cabin = loft(collection, f"{name} | cabin", [
         (-1.42, 0.71, 0.71, 0.91, 0.94), (-0.61, 0.80, 0.59, 0.93, 1.34),
         (0.35, 0.81, 0.59, 0.90, 1.36), (1.04, 0.77, 0.76, 0.85, 0.87),
     ], [glass, paint], root)
     # The top section above the windows is the painted roof.
     cabin.data.polygons[1 + 4 + 2].material_index = 1
-    loft(collection, f"{name} | rear spoiler", [
+    spoiler = loft(collection, f"{name} | rear spoiler", [
         (-2.21, 0.86, 0.88, 0.87, 1.06), (-2.07, 0.86, 0.86, 0.88, 1.02),
     ], [trim], root)
+    if not ghost:
+        bevel_edges(car, 0.040)
+        bevel_edges(cabin, 0.032)
+        bevel_edges(spoiler, 0.012)
+        add_car_fascia(collection, name, root, trim)
 
     # Axle centres and wheel radius from the MATLAB model, in metres.
     steering_pivots = []
