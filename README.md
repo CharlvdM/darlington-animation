@@ -82,7 +82,7 @@ first_rotation = follower.basis[0]
   at `(x[j], y[i])`.
 - Both games share the same frame clock. `data.no_drafting` is `None` for a
   drafting-only export. The scene builder uses the no-drafting game for
-  ghost cars. The drafting-map data stay available for the later HUD.
+  ghost cars and the HUD uses both games for the drafting-map comparison.
 
 ## Build and check a static Blender preview
 
@@ -211,6 +211,52 @@ between opposite follow offsets can move the camera through the car.
 Optional top-level `smoothing_seconds` controls a centred smoothing window
 for the moving camera positions and aim points.
 
+## Render and composite the HUD
+
+The HUD renderer uses the same HDF5 export as the replay. It writes transparent
+PNG frames numbered to match the Blender timeline. The mini-map shows the
+drafting cars, and the drag map has both games using their exported relative
+coordinates. The lateral axis increases downwards as in the MATLAB plot.
+The no-drafting map traces are controlled by the source data and remain visible
+with the 3D ghosts hidden.
+
+Run from the project directory with `.venv` active. These commands use the
+newest `Optimised` export and the existing replay with the camera cut at
+frame 462. The selected frames produce a one-second preview.
+
+```sh
+python -m pip install -e '.[hud]'
+
+python -m darlington_animation.render_hud \
+    ../optimal-racing-1/Results/AnimationExport/darlington_game_animation_optimised.h5 \
+    --start-frame 432 --end-frame 491 --output build/hud-preview
+
+blender -b build/replay-optimised-camera-cut.blend \
+    -o "$PWD/build/hud-preview/scene_####" -F PNG -s 432 -e 491 -a
+
+ffmpeg -framerate 60 -start_number 432 -i build/hud-preview/scene_%04d.png \
+    -framerate 60 -start_number 432 -i build/hud-preview/hud_%04d.png \
+    -filter_complex '[0:v][1:v]overlay=shortest=1:format=auto' -frames:v 60 \
+    -c:v libx264 -crf 18 -pix_fmt yuv420p build/hud-preview.mp4
+```
+
+The scene and HUD should both be 1280×720 for this preview. Use
+`--size WIDTH HEIGHT` when the Blender render uses a different 16:9
+resolution. Keep the same start frame, end frame and frame rate for both
+image sequences and the composite.
+
+The drafting-map trails accumulate from the start of the game. Small dots
+mark the interpolated positions at 0.5-second intervals, starting at zero.
+The larger markers show the current frame. A preview of a later frame includes
+its earlier trail, so frame 900 on its own shows the completed comparison.
+
+In the preview, check that the view changes at source frame 462 while the HUD
+stays in place and time advances from about 7.667 s to 7.683 s. The two main
+cars should have filled blue and red map markers. Purple and orange hollow
+markers and dashed trails are the no-drafting comparison. Power gauges share
+the same scales for both cars, and the numeric readings retain the exported
+values even if the output gauge reaches its limit.
+
 ## Progress
 
 - MATLAB export and validation complete in the source project.
@@ -218,6 +264,7 @@ for the moving camera positions and aim points.
   cell (181, 241).
 - Static procedural scene preview built and reviewed by the user.
 - Vehicle animation and the optional ghosts reviewed by the user.
-- Programmable camera shots and the overtake cut example implemented.
-  Camera replay review pending.
-- HUD and final video rendering remain open.
+- Programmable camera shots and the overtake cut reviewed by the user.
+- HUD composite preview reviewed by the user. Drafting-map trails now
+  accumulate with markers every 0.5 s.
+- Final video rendering remains open.
