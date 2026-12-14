@@ -399,6 +399,8 @@ def build_car(collection, name, pose, colour, trim, glass, tread, sidewall, meta
     root.location = pose["position_m"]
     root.rotation_mode = "QUATERNION"
     root.rotation_quaternion = Matrix(pose["basis"]).to_quaternion()
+    # Narrow the render about its centreline along the car's local lateral axis.
+    root.scale.y = 0.98
 
     # The lower edge rises at the two axles to form the wheel arches.
     body_sections = [body_section(*station) for station in (
