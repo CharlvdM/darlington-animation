@@ -25,7 +25,9 @@ Points = NDArray[np.float64]
 
 LEADER = (70, 165, 255)
 FOLLOWER = (255, 91, 96)
-GHOST_LEADER = (196, 138, 255)
+# Match the paper's blue and violet on the coloured drafting-map background.
+MAP_LEADER = (0, 89, 179)
+GHOST_LEADER = (123, 44, 191)
 GHOST_FOLLOWER = (255, 181, 72)
 TEXT = (244, 249, 255)
 MUTED = (179, 194, 213)
@@ -102,7 +104,7 @@ def _circuit_projection(track: TrackData, rect: Rect) -> CircuitProjection:
 
 def _traces(data: AnimationData) -> list[MapTrace]:
     result = [
-        MapTrace("Leader", LEADER, data.drafting.leader_relative_xy),
+        MapTrace("Leader", MAP_LEADER, data.drafting.leader_relative_xy),
         MapTrace("Follower", FOLLOWER, data.drafting.follower_relative_xy),
     ]
     if data.no_drafting is not None:
@@ -264,15 +266,15 @@ class HUDRenderer:
         draw.text(tuple(self._px(value) for value in point), text, font=self.fonts[key],
                   fill=colour, anchor=anchor)
 
-    def _marker(self, draw, point, colour, *, hollow=False, radius=5):
+    def _marker(self, draw, point, colour, *, hollow=False, radius=4):
         x, y = point
         size = self._px(radius)
-        padding = max(1, self._px(2))
+        padding = max(1, self._px(1.5))
         outer = (x - size - padding, y - size - padding, x + size + padding, y + size + padding)
         inner = (x - size, y - size, x + size, y + size)
         if hollow:
-            draw.ellipse(outer, outline=HALO, width=2 * padding)
-            draw.ellipse(inner, outline=colour, width=padding)
+            draw.ellipse(outer, outline=HALO, width=padding)
+            draw.ellipse(inner, outline=colour, width=max(1, self._px(1.6)))
         else:
             draw.ellipse(outer, fill=HALO)
             draw.ellipse(inner, fill=colour)
@@ -331,13 +333,10 @@ class HUDRenderer:
             phase = (phase + distance) % (2 * dash)
 
     def _history_dots(self, draw, trace: MapTrace, points: Points):
-        radius = max(1, self._px(2.5))
+        radius = max(1, self._px(2.5 if trace.hollow else 3.25))
         for x, y in points:
             circle = (x - radius, y - radius, x + radius, y + radius)
-            if trace.hollow:
-                draw.ellipse(circle, fill=HALO, outline=trace.colour, width=max(1, self._px(1)))
-            else:
-                draw.ellipse(circle, fill=trace.colour)
+            draw.ellipse(circle, fill=trace.colour)
 
     def render(self, frame: int) -> Image.Image:
         """Render a zero-based HDF5 sample to a full-size RGBA image."""
@@ -353,8 +352,9 @@ class HUDRenderer:
         self._gauges(draw, frame, self.data.drafting.follower, FOLLOWER_BOX, FOLLOWER)
         leader_xy, follower_xy = (points[frame] for points in self.mini_points)
         nearby = float(np.hypot(*(leader_xy - follower_xy))) < self._px(10)
-        self._marker(draw, leader_xy, LEADER, hollow=nearby, radius=7 if nearby else 4)
-        self._marker(draw, follower_xy, FOLLOWER, radius=3 if nearby else 4)
+        # A same-size blue ring over the red fill preserves both colours at overlap.
+        self._marker(draw, follower_xy, FOLLOWER)
+        self._marker(draw, leader_xy, LEADER, hollow=nearby)
 
         for trace in self.traces:
             self._trail(draw, trace, frame)
@@ -364,9 +364,7 @@ class HUDRenderer:
         for trace, dots in zip(self.traces, self.dot_positions, strict=True):
             self._history_dots(draw, trace, dots[:visible_dots])
         for trace in self.traces:
-            # A larger hollow ring remains legible when a ghost and solid car overlap.
-            self._marker(draw, trace.points[frame], trace.colour, hollow=trace.hollow,
-                         radius=7 if trace.hollow else 4)
+            self._marker(draw, trace.points[frame], trace.colour, hollow=trace.hollow)
         return image
 
 

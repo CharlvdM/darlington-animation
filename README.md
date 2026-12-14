@@ -245,9 +245,10 @@ The scene and HUD should both be 1280×720 for this preview. Use
 resolution. Keep the same start frame, end frame and frame rate for both
 image sequences and the composite.
 
-The drafting-map trails accumulate from the start of the game. Small dots
-mark the interpolated positions at 0.5-second intervals, starting at zero.
-The larger markers show the current frame. A preview of a later frame includes
+The drafting-map trails accumulate from the start of the game. Filled dots
+in each trace colour mark the interpolated positions every 0.5 seconds.
+The larger, same-size filled and hollow markers show the current positions.
+A preview of a later frame includes
 its earlier trail, so frame 900 on its own shows the completed comparison.
 
 In the preview, check that the view changes at source frame 462 while the HUD
