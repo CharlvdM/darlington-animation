@@ -197,22 +197,17 @@ def build_track(road, trackside, track):
     return bounds
 
 
-def loft(collection, name, stations, materials, parent):
-    """Loft four-corner cross-sections along the car's local forward axis."""
-    vertices = []
-    for x, lower_halfwidth, upper_halfwidth, bottom, top in stations:
-        vertices.extend([
-            (x, -lower_halfwidth, bottom), (x, lower_halfwidth, bottom),
-            (x, upper_halfwidth, top), (x, -upper_halfwidth, top),
-        ])
-    faces = [(3, 2, 1, 0)]
-    for section in range(len(stations) - 1):
-        base = 4 * section
-        for corner in range(4):
+def loft(collection, name, sections, materials, parent):
+    """Join equally sized polygon sections along the car's forward axis."""
+    corners = len(sections[0])
+    vertices = [point for section in sections for point in section]
+    faces = [tuple(reversed(range(corners)))]
+    for base in range(0, len(vertices) - corners, corners):
+        for corner in range(corners):
             a = base + corner
-            b = base + (corner + 1) % 4
-            faces.append((a, b, b + 4, a + 4))
-    faces.append(tuple(range(len(vertices) - 4, len(vertices))))
+            b = base + (corner + 1) % corners
+            faces.append((a, b, b + corners, a + corners))
+    faces.append(tuple(range(len(vertices) - corners, len(vertices))))
     return mesh_object(collection, name, vertices, faces, materials, parent)
 
 
@@ -238,28 +233,165 @@ def wheel_mesh(collection, name, parent, radius, width, surface, sidewall=None):
     return obj
 
 
-def add_car_fascia(collection, name, root, trim):
-    headlamp = material(f"{name} | headlamp lenses", (0.72, 0.78, 0.85), 0.30)
-    taillamp = material(f"{name} | taillamp lenses", (0.40, 0.018, 0.024), 0.30)
-    parts = [
-        ("front grille", 2.632, -0.48, 0.48, 0.44, 0.62, trim),
-        ("rear lower trim", -2.302, -0.78, 0.78, 0.39, 0.53, trim),
+def body_section(x, bottom, sill, flank, shoulder, deck, top):
+    """A shaped flank with a bevel from the shoulder onto the deck."""
+    belt_bottom = max(0.50, bottom + 0.015)
+    belt_top = top - min(0.17, 0.55 * (top - bottom))
+    return [
+        (x, -sill, bottom), (x, sill, bottom),
+        (x, flank, belt_bottom), (x, shoulder, belt_top), (x, deck, top),
+        (x, -deck, top), (x, -shoulder, belt_top), (x, -flank, belt_bottom),
     ]
-    for side, left, right in (("L", 0.54, 0.80), ("R", -0.80, -0.54)):
-        parts.append((f"headlamp {side}", 2.632, left, right, 0.57, 0.65, headlamp))
-        parts.append((f"taillamp {side}", -2.302, left, right, 0.65, 0.76, taillamp))
-    for label, x, y0, y1, z0, z1, surface in parts:
-        vertices = [(x, y0, z0), (x, y1, z0), (x, y1, z1), (x, y0, z1)]
-        face = (0, 1, 2, 3) if x > 0 else (3, 2, 1, 0)
+
+
+def box_section(x, width, bottom, top):
+    return [(x, -width, bottom), (x, width, bottom), (x, width, top), (x, -width, top)]
+
+
+def add_car_fascia(collection, name, root, trim):
+    headlamp = material(f"{name} | headlamp lenses", (0.71, 0.80, 0.91), 0.28)
+    taillamp = material(f"{name} | taillamp lenses", (0.43, 0.022, 0.034), 0.31)
+
+    def plate(label, x, side, corners, surface):
+        vertices = [(x, side * y, z) for y, z in corners]
+        face = (0, 1, 2, 3) if side * x > 0 else (3, 2, 1, 0)
         mesh_object(collection, f"{name} | {label}", vertices, [face], [surface], root)
 
+    plate("front grille", 2.634, 1, [(-0.54, 0.39), (0.54, 0.39), (0.64, 0.57), (-0.64, 0.57)], trim)
+    for side, sign in (("left", 1), ("right", -1)):
+        plate(
+            f"{side} lamp surround", -2.304, sign,
+            [(0.43, 0.61), (0.83, 0.63), (0.79, 0.77), (0.38, 0.77)], trim,
+        )
+        for lens, low, high in (("inner", 0.44, 0.60), ("outer", 0.62, 0.78)):
+            plate(
+                f"{side} {lens} taillight", -2.307, sign,
+                [(low + 0.035, 0.638), (high + 0.025, 0.644), (high, 0.747), (low, 0.747)], taillamp,
+            )
+        plate(
+            f"{side} headlight", 2.634, sign,
+            [(0.60, 0.58), (0.80, 0.55), (0.78, 0.64), (0.61, 0.67)], headlamp,
+        )
 
-def build_car(collection, name, pose, colour, trim, glass, tread, sidewall, metal, *, ghost=False):
+    valance = loft(collection, f"{name} | diffuser", [
+        box_section(-2.34, 0.81, 0.285, 0.407), box_section(-1.94, 0.76, 0.252, 0.355),
+    ], [trim], root)
+    bevel_edges(valance, 0.016)
+    vertices = [
+        (x, y + offset, z)
+        for y in (-0.61, -0.31, 0.0, 0.31, 0.61)
+        for offset in (-0.014, 0.014)
+        for x, z in ((-2.35, 0.205), (-1.98, 0.260), (-1.98, 0.300), (-2.35, 0.325))
+    ]
+    fin_faces = [(0, 1, 2, 3), (7, 6, 5, 4), (4, 5, 1, 0), (5, 6, 2, 1), (6, 7, 3, 2), (7, 4, 0, 3)]
+    faces = [tuple(base + index for index in face) for base in range(0, len(vertices), 8) for face in fin_faces]
+    mesh_object(collection, f"{name} | diffuser fins", vertices, faces, [trim], root)
+
+
+def add_car_cabin(collection, name, root, paint, glass, interior, metal, ghost):
+    sill = tuple(map(Vector, (
+        (-1.48, -0.72, 0.938), (1.12, -0.75, 0.865),
+        (1.12, 0.75, 0.865), (-1.48, 0.72, 0.938),
+    )))
+    roof = tuple(map(Vector, (
+        (-0.63, -0.59, 1.34), (0.41, -0.58, 1.36),
+        (0.41, 0.58, 1.36), (-0.63, 0.59, 1.34),
+    )))
+    # The rim raises the roof slightly and gives it a painted chamfer.
+    crown = [Vector((x, 0.94 * y, z + 0.035)) for x, y, z in roof]
+    mesh_object(collection, f"{name} | roof", [*roof, *crown], [
+        (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7),
+    ], [paint], root)
+
+    for i, label in enumerate(("right", "windscreen", "left", "rear window")):
+        j = (i + 1) % 4
+        lower, upper = (0.085, 0.91) if i % 2 else (0.15, 0.89)
+
+        def window_point(u, v):
+            return sill[i].lerp(sill[j], u).lerp(roof[i].lerp(roof[j], u), v)
+
+        opening = [window_point(u, v) for u, v in ((0.08, lower), (0.92, lower), (0.92, upper), (0.08, upper))]
+        mesh_object(collection, f"{name} | {label} frame", [sill[i], sill[j], roof[j], roof[i], *opening], [
+            (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7),
+        ], [paint], root)
+        mesh_object(collection, f"{name} | {label} glazing", opening, [(0, 1, 2, 3)], [glass], root)
+        if i % 2 == 0:
+            pillar = [window_point(u, v) for u, v in ((0.48, lower), (0.53, lower), (0.53, upper), (0.48, upper))]
+            normal = (sill[j] - sill[i]).cross(roof[i] - sill[i]).normalized()
+            mesh_object(collection, f"{name} | {label} pillar", [p + 0.004 * normal for p in pillar],
+                        [(0, 1, 2, 3)], [paint], root)
+
+    if ghost:
+        return
+
+    mesh_object(collection, f"{name} | cabin interior", [
+        (-1.36, -0.64, 0.952), (0.99, -0.67, 0.901), (0.99, 0.67, 0.901), (-1.36, 0.64, 0.952),
+    ], [(0, 1, 2, 3)], [interior], root)
+    cage = bpy.data.curves.new(f"{name} | roll cage", "CURVE")
+    cage.dimensions = "3D"
+    cage.bevel_depth = 0.027
+    cage.bevel_resolution = 1
+    cage.use_fill_caps = True
+    cage.materials.append(metal)
+    for points in (
+        [(-0.54, -0.55, 0.945), (-0.44, -0.52, 1.28), (-0.44, 0.52, 1.28), (-0.54, 0.55, 0.945)],
+        [(-1.23, -0.53, 0.945), (-0.44, -0.52, 1.28)],
+        [(-1.23, 0.53, 0.945), (-0.44, 0.52, 1.28)],
+        [(-1.13, -0.47, 0.951), (-0.46, 0.50, 1.274)],
+        [(-1.13, 0.47, 0.951), (-0.46, -0.50, 1.274)],
+    ):
+        tube = cage.splines.new("POLY")
+        tube.points.add(len(points) - 1)
+        for knot, point in zip(tube.points, points, strict=True):
+            knot.co = (*point, 1)
+    cage_obj = bpy.data.objects.new(cage.name, cage)
+    collection.objects.link(cage_obj)
+    cage_obj.parent = root
+
+
+def add_car_number(collection, name, root, number, ink, centre, right, up, size):
+    text = bpy.data.curves.new(name, "FONT")
+    text.body = number
+    text.align_x = "CENTER"
+    text.align_y = "CENTER"
+    text.size = size
+    text.shear = 0.18
+    text.offset = 0.018 * size
+    text.materials.append(ink)
+    obj = bpy.data.objects.new(name, text)
+    collection.objects.link(obj)
+    obj.parent = root
+    obj.location = centre
+    right = Vector(right).normalized()
+    normal = right.cross(Vector(up)).normalized()
+    obj.rotation_mode = "QUATERNION"
+    obj.rotation_quaternion = Matrix((right, normal.cross(right), normal)).transposed().to_quaternion()
+
+
+def add_car_markings(collection, name, root, number, paint):
+    colour = tuple(0.52 * channel + 0.42 for channel in paint.diffuse_color[:3])
+    ink = material(f"{name} | number paint", colour, 0.44)
+    add_car_number(
+        collection, f"{name} | roof number", root, number, ink,
+        (-0.10, 0, 1.391), (0, -1, 0), (1.04, 0, 0.02), 0.54,
+    )
+    for side, sign in (("left", 1), ("right", -1)):
+        add_car_number(
+            collection, f"{name} | {side} door number", root, number, ink,
+            (0.29, sign * 0.992, 0.625), (-sign, 0, 0), (0, 0.035 * sign, 1), 0.36,
+        )
+    add_car_number(
+        collection, f"{name} | rear number", root, number, ink,
+        (-2.309, 0.0, 0.70), (0, -1, 0), (0, 0, 1), 0.16,
+    )
+
+
+def build_car(collection, name, pose, colour, trim, glass, tread, sidewall, metal, *, number=None, ghost=False):
     if ghost:
         paint = ghost_material(f"{name} | translucent", colour)
         trim = glass = tread = sidewall = metal = paint
     else:
-        paint = material(f"{name} | paint", colour, 0.35, 0.13)
+        paint = material(f"{name} | paint", colour, 0.32, 0.12)
     root = bpy.data.objects.new(f"{name} | road reference", None)
     collection.objects.link(root)
     root.empty_display_type = "ARROWS"
@@ -268,28 +400,38 @@ def build_car(collection, name, pose, colour, trim, glass, tread, sidewall, meta
     root.rotation_mode = "QUATERNION"
     root.rotation_quaternion = Matrix(pose["basis"]).to_quaternion()
 
-    car = loft(collection, f"{name} | body", [
-        (-2.30, 0.85, 0.92, 0.34, 0.88), (-1.71, 0.91, 1.01, 0.33, 0.91),
-        (-1.51, 0.91, 1.015, 0.61, 0.92), (-1.24, 0.90, 1.015, 0.68, 0.93),
-        (-0.95, 0.91, 1.015, 0.59, 0.94), (-0.76, 0.93, 1.01, 0.30, 0.95),
-        (1.08, 0.93, 0.99, 0.30, 0.86), (1.31, 0.90, 1.00, 0.61, 0.84),
-        (1.55, 0.88, 1.00, 0.68, 0.83), (1.82, 0.90, 1.00, 0.59, 0.81),
-        (2.01, 0.90, 0.98, 0.32, 0.78), (2.63, 0.80, 0.89, 0.34, 0.70),
+    # The lower edge rises at the two axles to form the wheel arches.
+    body_sections = [body_section(*station) for station in (
+        (-2.30, 0.35, 0.80, 0.89, 0.87, 0.79, 0.861),
+        (-2.13, 0.31, 0.90, 0.97, 0.96, 0.86, 0.888),
+        (-1.66, 0.31, 0.95, 1.00, 1.00, 0.93, 0.916),
+        (-1.55, 0.55, 0.99, 1.02, 1.01, 0.92, 0.934),
+        (-1.42, 0.64, 0.99, 1.02, 1.01, 0.92, 0.939),
+        (-1.24, 0.69, 0.98, 1.02, 1.01, 0.91, 0.941),
+        (-1.05, 0.64, 0.98, 1.02, 1.01, 0.90, 0.936),
+        (-0.91, 0.54, 0.98, 1.01, 1.00, 0.89, 0.929),
+        (-0.80, 0.31, 0.92, 0.98, 0.98, 0.87, 0.923),
+        (1.08, 0.31, 0.92, 0.98, 0.99, 0.86, 0.865),
+        (1.22, 0.54, 0.97, 1.00, 1.00, 0.88, 0.855),
+        (1.37, 0.64, 0.98, 1.01, 1.01, 0.90, 0.848),
+        (1.55, 0.68, 0.98, 1.01, 1.01, 0.90, 0.839),
+        (1.73, 0.64, 0.98, 1.01, 1.01, 0.89, 0.826),
+        (1.88, 0.54, 0.97, 1.00, 1.00, 0.88, 0.809),
+        (2.01, 0.32, 0.93, 0.98, 0.98, 0.86, 0.789),
+        (2.44, 0.31, 0.88, 0.94, 0.93, 0.81, 0.732),
+        (2.63, 0.36, 0.80, 0.89, 0.86, 0.77, 0.681),
+    )]
+    car = loft(collection, f"{name} | body", body_sections, [paint], root)
+    add_car_cabin(collection, name, root, paint, glass, trim, metal, ghost)
+    spoiler = loft(collection, f"{name} | spoiler", [
+        box_section(-2.28, 0.82, 0.847, 0.918), box_section(-2.11, 0.81, 0.869, 0.900),
     ], [paint], root)
-    cabin = loft(collection, f"{name} | cabin", [
-        (-1.42, 0.71, 0.71, 0.91, 0.94), (-0.61, 0.80, 0.59, 0.93, 1.34),
-        (0.35, 0.81, 0.59, 0.90, 1.36), (1.04, 0.77, 0.76, 0.85, 0.87),
-    ], [glass, paint], root)
-    # The top section above the windows is the painted roof.
-    cabin.data.polygons[1 + 4 + 2].material_index = 1
-    spoiler = loft(collection, f"{name} | rear spoiler", [
-        (-2.21, 0.86, 0.88, 0.87, 1.06), (-2.07, 0.86, 0.86, 0.88, 1.02),
-    ], [trim], root)
     if not ghost:
-        bevel_edges(car, 0.040)
-        bevel_edges(cabin, 0.032)
-        bevel_edges(spoiler, 0.012)
+        bevel_edges(car, 0.018)
+        bevel_edges(spoiler, 0.013)
         add_car_fascia(collection, name, root, trim)
+        if number is not None:
+            add_car_markings(collection, name, root, number, paint)
 
     # Axle centres and wheel radius from the MATLAB model, in metres.
     steering_pivots = []
@@ -407,15 +549,26 @@ def build_scene(snapshot, view, show_ghosts, schedule):
     preview = new_collection(scene, "Preview cameras and lighting")
     bounds = build_track(road, trackside, snapshot["track"])
     trim = material("Car | dark trim", (0.017, 0.019, 0.024), 0.65)
-    glass = material("Car | dark glass", (0.042, 0.068, 0.093), 0.29, 0.24)
+    glass = material("Car | tinted glass", (0.047, 0.076, 0.113), 0.27)
+    glass.diffuse_color = (0.047, 0.076, 0.113, 0.49)
+    glazing = next(node for node in glass.node_tree.nodes if node.type == "BSDF_PRINCIPLED")
+    glazing.inputs["Alpha"].default_value = glass.diffuse_color[3]
+    if hasattr(glass, "surface_render_method"):
+        glass.surface_render_method = "DITHERED"
+    else:
+        glass.blend_method = "BLEND"
+        glass.shadow_method = "NONE"
     tread = material("Car | tyre tread", (0.023, 0.024, 0.027), 0.96)
     sidewall = material("Car | tyre sidewall", (0.014, 0.015, 0.017), 0.84)
     metal = material("Car | wheel hubs", (0.34, 0.36, 0.40), 0.46, 0.38)
     rigs = {}
-    for role, colour in (("leader", (0.022, 0.15, 0.69)), ("follower", (0.72, 0.025, 0.032))):
+    for role, colour, number in (
+        ("leader", (0.018, 0.13, 0.70), "01"),
+        ("follower", (0.73, 0.021, 0.034), "02"),
+    ):
         rigs[role] = build_car(
             vehicles, role.capitalize(), snapshot["cars"][role],
-            colour, trim, glass, tread, sidewall, metal,
+            colour, trim, glass, tread, sidewall, metal, number=number,
         )
     cameras = create_preview_views(scene, preview, bounds, snapshot["cars"]["follower"], view)
     lighting(scene, preview)

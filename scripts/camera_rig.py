@@ -43,9 +43,10 @@ def _follow_points(position, basis, *, ahead=False):
             position + 11.5 * forward + Vector((0, 0, 4.0)),
             position - 3.5 * forward + Vector((0, 0, 0.8)),
         )
+    right = Vector((forward.y, -forward.x, 0.0))
     return (
-        position - 10.5 * forward + Vector((0, 0, 4.1)),
-        position + 6.5 * forward + Vector((0, 0, 0.65)),
+        position - 9.6 * forward + Vector((0, 0, 3.2)),
+        position + 2.5 * forward + 0.7 * right + Vector((0, 0, 0.5)),
     )
 
 
